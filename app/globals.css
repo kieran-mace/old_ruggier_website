@@ -1,0 +1,95 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: light dark;
+}
+
+body {
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* Custom scrollbar */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #a8a29e;
+  border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #78716c;
+}
+
+.dark ::-webkit-scrollbar-thumb {
+  background: #57534e;
+}
+
+.dark ::-webkit-scrollbar-thumb:hover {
+  background: #78716c;
+}
+
+/* Prose overrides for markdown */
+.prose {
+  --tw-prose-body: #44403c;
+  --tw-prose-headings: #1c1917;
+  --tw-prose-links: #b45309;
+  --tw-prose-bold: #1c1917;
+  --tw-prose-quotes: #44403c;
+  --tw-prose-code: #1c1917;
+  --tw-prose-hr: #d6d3d1;
+}
+
+.dark .prose {
+  --tw-prose-body: #d6d3d1;
+  --tw-prose-headings: #fafaf9;
+  --tw-prose-links: #fbbf24;
+  --tw-prose-bold: #fafaf9;
+  --tw-prose-quotes: #a8a29e;
+  --tw-prose-code: #fafaf9;
+  --tw-prose-hr: #44403c;
+}
+
+/* Focus styles */
+*:focus-visible {
+  outline: 2px solid #d97706;
+  outline-offset: 2px;
+}
+
+/* Selection */
+::selection {
+  background-color: #fde68a;
+  color: #1c1917;
+}
+
+.dark ::selection {
+  background-color: #92400e;
+  color: #fefce8;
+}
+
+/* Smooth transitions */
+* {
+  transition-property: background-color, border-color, color, fill, stroke;
+  transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+  transition-duration: 150ms;
+}
+
+/* Family tree specific */
+.family-tree-node {
+  cursor: pointer;
+  transition: transform 0.2s ease;
+}
+
+.family-tree-node:hover {
+  transform: scale(1.02);
+}
