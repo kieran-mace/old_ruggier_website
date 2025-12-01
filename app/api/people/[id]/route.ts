@@ -7,20 +7,20 @@ export async function GET(
 ) {
   try {
     const { id } = await params
-    const person = peopleDb.getById(parseInt(id))
+    const person = await peopleDb.getById(parseInt(id))
 
     if (!person) {
       return NextResponse.json({ error: 'Person not found' }, { status: 404 })
     }
 
     // Get relationships
-    const spouses = peopleDb.getSpouses(person.id)
-    const exSpouses = peopleDb.getExSpouses(person.id)
-    const children = peopleDb.getChildren(person.id)
-    const parents = peopleDb.getParents(person.id)
+    const spouses = await peopleDb.getSpouses(person.id)
+    const exSpouses = await peopleDb.getExSpouses(person.id)
+    const children = await peopleDb.getChildren(person.id)
+    const parents = await peopleDb.getParents(person.id)
 
     // Get generation
-    const generations = calculateGenerations()
+    const generations = await calculateGenerations()
     const generation = generations.get(person.id) || 1
 
     return NextResponse.json({
@@ -44,12 +44,12 @@ export async function PUT(
     const { id } = await params
     const data = await request.json()
 
-    const person = peopleDb.getById(parseInt(id))
+    const person = await peopleDb.getById(parseInt(id))
     if (!person) {
       return NextResponse.json({ error: 'Person not found' }, { status: 404 })
     }
 
-    peopleDb.update(parseInt(id), {
+    await peopleDb.update(parseInt(id), {
       first_name: data.first_name,
       last_name: data.last_name,
       birth_name: data.birth_name,
@@ -66,7 +66,7 @@ export async function PUT(
       profile_image: data.profile_image,
     })
 
-    const updated = peopleDb.getById(parseInt(id))
+    const updated = await peopleDb.getById(parseInt(id))
     return NextResponse.json(updated)
   } catch {
     return NextResponse.json({ error: 'Failed to update person' }, { status: 500 })
@@ -79,13 +79,13 @@ export async function DELETE(
 ) {
   try {
     const { id } = await params
-    const person = peopleDb.getById(parseInt(id))
+    const person = await peopleDb.getById(parseInt(id))
 
     if (!person) {
       return NextResponse.json({ error: 'Person not found' }, { status: 404 })
     }
 
-    peopleDb.delete(parseInt(id))
+    await peopleDb.delete(parseInt(id))
     return NextResponse.json({ success: true })
   } catch {
     return NextResponse.json({ error: 'Failed to delete person' }, { status: 500 })

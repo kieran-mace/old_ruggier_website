@@ -3,7 +3,7 @@ import { relationshipsDb, peopleDb } from '@/lib/db'
 
 export async function GET() {
   try {
-    const relationships = peopleDb.getAllRelationships()
+    const relationships = await peopleDb.getAllRelationships()
     return NextResponse.json(relationships)
   } catch {
     return NextResponse.json({ error: 'Failed to fetch relationships' }, { status: 500 })
@@ -18,7 +18,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Missing required fields' }, { status: 400 })
     }
 
-    const id = relationshipsDb.create({
+    const id = await relationshipsDb.create({
       person1_id: data.person1_id,
       person2_id: data.person2_id,
       relationship_type: data.relationship_type,
@@ -41,7 +41,7 @@ export async function DELETE(request: NextRequest) {
       return NextResponse.json({ error: 'Relationship ID required' }, { status: 400 })
     }
 
-    relationshipsDb.delete(parseInt(id))
+    await relationshipsDb.delete(parseInt(id))
     return NextResponse.json({ success: true })
   } catch {
     return NextResponse.json({ error: 'Failed to delete relationship' }, { status: 500 })

@@ -1,104 +1,106 @@
-import Database from 'better-sqlite3'
-import path from 'path'
-import fs from 'fs'
+import { createClient, Client, InValue } from '@libsql/client'
 
-// Use DATABASE_PATH env var for production (Render persistent disk)
-// Falls back to local family.db for development
-const dbPath = process.env.DATABASE_PATH || path.join(process.cwd(), 'family.db')
-
-// Ensure directory exists for production
-const dbDir = path.dirname(dbPath)
-if (!fs.existsSync(dbDir)) {
-  fs.mkdirSync(dbDir, { recursive: true })
-}
-
-const db = new Database(dbPath)
+// Turso/LibSQL client
+// In production: uses TURSO_DATABASE_URL and TURSO_AUTH_TOKEN
+// In development: uses local SQLite file
+const db: Client = createClient({
+  url: process.env.TURSO_DATABASE_URL || 'file:family.db',
+  authToken: process.env.TURSO_AUTH_TOKEN,
+})
 
 // Initialize the database schema
-db.exec(`
-  -- People table: core person information
-  CREATE TABLE IF NOT EXISTS people (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    first_name TEXT NOT NULL,
-    last_name TEXT,
-    maiden_name TEXT,
-    birth_date TEXT,
-    birth_place TEXT,
-    death_date TEXT,
-    death_place TEXT,
-    bio TEXT,
-    profile_image TEXT,
-    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
-    updated_at TEXT DEFAULT CURRENT_TIMESTAMP
-  );
+async function initializeSchema() {
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS people (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      first_name TEXT NOT NULL,
+      last_name TEXT,
+      maiden_name TEXT,
+      birth_date TEXT,
+      birth_place TEXT,
+      death_date TEXT,
+      death_place TEXT,
+      bio TEXT,
+      profile_image TEXT,
+      created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+      updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+    )
+  `)
 
-  -- Add new columns if they don't exist (for migration)
-  -- birth_name = name at birth, current_name = current name
-  -- Structured location fields
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS relationships (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      person1_id INTEGER NOT NULL,
+      person2_id INTEGER NOT NULL,
+      relationship_type TEXT NOT NULL,
+      start_date TEXT,
+      end_date TEXT,
+      created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY (person1_id) REFERENCES people(id) ON DELETE CASCADE,
+      FOREIGN KEY (person2_id) REFERENCES people(id) ON DELETE CASCADE
+    )
+  `)
 
-  -- Relationships table: connects people
-  CREATE TABLE IF NOT EXISTS relationships (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    person1_id INTEGER NOT NULL,
-    person2_id INTEGER NOT NULL,
-    relationship_type TEXT NOT NULL, -- 'spouse', 'parent_child'
-    start_date TEXT,
-    end_date TEXT,
-    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
-    FOREIGN KEY (person1_id) REFERENCES people(id) ON DELETE CASCADE,
-    FOREIGN KEY (person2_id) REFERENCES people(id) ON DELETE CASCADE
-  );
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS settings (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL
+    )
+  `)
 
-  -- Site settings (for password, wiki content, etc.)
-  CREATE TABLE IF NOT EXISTS settings (
-    key TEXT PRIMARY KEY,
-    value TEXT NOT NULL
-  );
-`)
+  // Check and add new columns
+  const columns = await db.execute("PRAGMA table_info(people)")
+  const columnNames = columns.rows.map(c => c.name as string)
 
-// Add new columns for enhanced person data (SQLite migration)
-const columns = db.prepare("PRAGMA table_info(people)").all() as { name: string }[]
-const columnNames = columns.map(c => c.name)
+  const newColumns = [
+    { name: 'birth_name', type: 'TEXT' },
+    { name: 'current_name', type: 'TEXT' },
+    { name: 'birth_city', type: 'TEXT' },
+    { name: 'birth_country', type: 'TEXT' },
+    { name: 'current_city', type: 'TEXT' },
+    { name: 'current_country', type: 'TEXT' },
+    { name: 'gender', type: 'TEXT' },
+    { name: 'birth_year', type: 'INTEGER' },
+    { name: 'death_year', type: 'INTEGER' },
+    { name: 'is_deceased', type: 'INTEGER' },
+  ]
 
-const newColumns = [
-  { name: 'birth_name', type: 'TEXT' },      // Name at birth
-  { name: 'current_name', type: 'TEXT' },    // Current name
-  { name: 'birth_city', type: 'TEXT' },
-  { name: 'birth_country', type: 'TEXT' },
-  { name: 'current_city', type: 'TEXT' },
-  { name: 'current_country', type: 'TEXT' },
-  { name: 'gender', type: 'TEXT' },          // 'male', 'female', 'other', or null
-  { name: 'birth_year', type: 'INTEGER' },   // Just the year
-  { name: 'death_year', type: 'INTEGER' },   // Just the year
-  { name: 'is_deceased', type: 'INTEGER' },  // 0 or 1 (boolean)
-]
-
-for (const col of newColumns) {
-  if (!columnNames.includes(col.name)) {
-    db.exec(`ALTER TABLE people ADD COLUMN ${col.name} ${col.type}`)
+  for (const col of newColumns) {
+    if (!columnNames.includes(col.name)) {
+      await db.execute(`ALTER TABLE people ADD COLUMN ${col.name} ${col.type}`)
+    }
   }
 }
 
-export default db
+// Initialize on first import
+let initialized = false
+async function ensureInitialized() {
+  if (!initialized) {
+    await initializeSchema()
+    initialized = true
+  }
+}
+
+export { db, ensureInitialized }
 
 // Helper types
 export interface Person {
   id: number
   first_name: string
   last_name: string | null
-  maiden_name: string | null        // Legacy, maps to birth_name
-  birth_name: string | null         // Name at birth
-  current_name: string | null       // Current name (if different)
+  maiden_name: string | null
+  birth_name: string | null
+  current_name: string | null
   gender: 'male' | 'female' | 'other' | null
-  birth_date: string | null         // Legacy field (full date)
-  birth_year: number | null         // Just the year
+  birth_date: string | null
+  birth_year: number | null
   birth_city: string | null
   birth_country: string | null
-  birth_place: string | null        // Legacy field
-  death_date: string | null         // Legacy field (full date)
-  death_year: number | null         // Just the year
+  birth_place: string | null
+  death_date: string | null
+  death_year: number | null
   death_place: string | null
-  is_deceased: boolean | null       // Whether person has passed away
+  is_deceased: boolean | null
   current_city: string | null
   current_country: string | null
   bio: string | null
@@ -116,37 +118,50 @@ export interface Relationship {
   end_date: string | null
 }
 
-// Database operations
+// Database operations - all async now
 export const peopleDb = {
-  getAll: () => db.prepare('SELECT * FROM people ORDER BY first_name, last_name').all() as Person[],
-
-  getById: (id: number) => db.prepare('SELECT * FROM people WHERE id = ?').get(id) as Person | undefined,
-
-  create: (person: Partial<Omit<Person, 'id' | 'created_at' | 'updated_at'>>) => {
-    const stmt = db.prepare(`
-      INSERT INTO people (first_name, last_name, birth_name, current_name, gender, birth_year, birth_city, birth_country, is_deceased, death_year, current_city, current_country, bio, profile_image)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `)
-    const result = stmt.run(
-      person.first_name || '',
-      person.last_name || null,
-      person.birth_name || null,
-      person.current_name || null,
-      person.gender || null,
-      person.birth_year || null,
-      person.birth_city || null,
-      person.birth_country || null,
-      person.is_deceased ? 1 : 0,
-      person.death_year || null,
-      person.current_city || null,
-      person.current_country || null,
-      person.bio || null,
-      person.profile_image || null
-    )
-    return result.lastInsertRowid as number
+  getAll: async (): Promise<Person[]> => {
+    await ensureInitialized()
+    const result = await db.execute('SELECT * FROM people ORDER BY first_name, last_name')
+    return result.rows as unknown as Person[]
   },
 
-  update: (id: number, person: Partial<Omit<Person, 'id' | 'created_at' | 'updated_at'>>) => {
+  getById: async (id: number): Promise<Person | undefined> => {
+    await ensureInitialized()
+    const result = await db.execute({
+      sql: 'SELECT * FROM people WHERE id = ?',
+      args: [id]
+    })
+    return result.rows[0] as unknown as Person | undefined
+  },
+
+  create: async (person: Partial<Omit<Person, 'id' | 'created_at' | 'updated_at'>>): Promise<number> => {
+    await ensureInitialized()
+    const result = await db.execute({
+      sql: `INSERT INTO people (first_name, last_name, birth_name, current_name, gender, birth_year, birth_city, birth_country, is_deceased, death_year, current_city, current_country, bio, profile_image)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      args: [
+        person.first_name || '',
+        person.last_name || null,
+        person.birth_name || null,
+        person.current_name || null,
+        person.gender || null,
+        person.birth_year || null,
+        person.birth_city || null,
+        person.birth_country || null,
+        person.is_deceased ? 1 : 0,
+        person.death_year || null,
+        person.current_city || null,
+        person.current_country || null,
+        person.bio || null,
+        person.profile_image || null
+      ]
+    })
+    return Number(result.lastInsertRowid)
+  },
+
+  update: async (id: number, person: Partial<Omit<Person, 'id' | 'created_at' | 'updated_at'>>) => {
+    await ensureInitialized()
     const allowedFields = [
       'first_name', 'last_name', 'birth_name', 'current_name', 'gender',
       'birth_year', 'birth_city', 'birth_country',
@@ -159,108 +174,135 @@ export const peopleDb = {
     if (fields.length === 0) return
 
     const setClause = fields.map(f => `${f} = ?`).join(', ')
-    const values = fields.map(f => person[f as keyof typeof person])
+    const values: InValue[] = fields.map(f => {
+      const val = person[f as keyof typeof person]
+      // Convert boolean to number for SQLite
+      if (typeof val === 'boolean') return val ? 1 : 0
+      return val as InValue
+    })
 
-    db.prepare(`UPDATE people SET ${setClause}, updated_at = CURRENT_TIMESTAMP WHERE id = ?`).run(...values, id)
+    await db.execute({
+      sql: `UPDATE people SET ${setClause}, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
+      args: [...values, id]
+    })
   },
 
-  delete: (id: number) => {
-    // Delete relationships first
-    db.prepare('DELETE FROM relationships WHERE person1_id = ? OR person2_id = ?').run(id, id)
-    db.prepare('DELETE FROM people WHERE id = ?').run(id)
+  delete: async (id: number) => {
+    await ensureInitialized()
+    await db.execute({ sql: 'DELETE FROM relationships WHERE person1_id = ? OR person2_id = ?', args: [id, id] })
+    await db.execute({ sql: 'DELETE FROM people WHERE id = ?', args: [id] })
   },
 
-  getSpouses: (personId: number) => {
-    return db.prepare(`
-      SELECT p.*, r.id as relationship_id, r.relationship_type FROM people p
-      JOIN relationships r ON (r.person1_id = p.id OR r.person2_id = p.id)
-      WHERE r.relationship_type = 'spouse'
-        AND (r.person1_id = ? OR r.person2_id = ?)
-        AND p.id != ?
-    `).all(personId, personId, personId) as (Person & { relationship_id: number; relationship_type: string })[]
+  getSpouses: async (personId: number) => {
+    await ensureInitialized()
+    const result = await db.execute({
+      sql: `SELECT p.*, r.id as relationship_id, r.relationship_type FROM people p
+            JOIN relationships r ON (r.person1_id = p.id OR r.person2_id = p.id)
+            WHERE r.relationship_type = 'spouse'
+              AND (r.person1_id = ? OR r.person2_id = ?)
+              AND p.id != ?`,
+      args: [personId, personId, personId]
+    })
+    return result.rows as unknown as (Person & { relationship_id: number; relationship_type: string })[]
   },
 
-  getExSpouses: (personId: number) => {
-    return db.prepare(`
-      SELECT p.*, r.id as relationship_id, r.relationship_type FROM people p
-      JOIN relationships r ON (r.person1_id = p.id OR r.person2_id = p.id)
-      WHERE r.relationship_type = 'ex_spouse'
-        AND (r.person1_id = ? OR r.person2_id = ?)
-        AND p.id != ?
-    `).all(personId, personId, personId) as (Person & { relationship_id: number; relationship_type: string })[]
+  getExSpouses: async (personId: number) => {
+    await ensureInitialized()
+    const result = await db.execute({
+      sql: `SELECT p.*, r.id as relationship_id, r.relationship_type FROM people p
+            JOIN relationships r ON (r.person1_id = p.id OR r.person2_id = p.id)
+            WHERE r.relationship_type = 'ex_spouse'
+              AND (r.person1_id = ? OR r.person2_id = ?)
+              AND p.id != ?`,
+      args: [personId, personId, personId]
+    })
+    return result.rows as unknown as (Person & { relationship_id: number; relationship_type: string })[]
   },
 
-  getChildren: (personId: number) => {
-    return db.prepare(`
-      SELECT p.*, r.id as relationship_id FROM people p
-      JOIN relationships r ON r.person2_id = p.id
-      WHERE r.relationship_type = 'parent_child'
-        AND r.person1_id = ?
-    `).all(personId) as (Person & { relationship_id: number })[]
+  getChildren: async (personId: number) => {
+    await ensureInitialized()
+    const result = await db.execute({
+      sql: `SELECT p.*, r.id as relationship_id FROM people p
+            JOIN relationships r ON r.person2_id = p.id
+            WHERE r.relationship_type = 'parent_child'
+              AND r.person1_id = ?`,
+      args: [personId]
+    })
+    return result.rows as unknown as (Person & { relationship_id: number })[]
   },
 
-  getParents: (personId: number) => {
-    return db.prepare(`
-      SELECT p.*, r.id as relationship_id FROM people p
-      JOIN relationships r ON r.person1_id = p.id
-      WHERE r.relationship_type = 'parent_child'
-        AND r.person2_id = ?
-    `).all(personId) as (Person & { relationship_id: number })[]
+  getParents: async (personId: number) => {
+    await ensureInitialized()
+    const result = await db.execute({
+      sql: `SELECT p.*, r.id as relationship_id FROM people p
+            JOIN relationships r ON r.person1_id = p.id
+            WHERE r.relationship_type = 'parent_child'
+              AND r.person2_id = ?`,
+      args: [personId]
+    })
+    return result.rows as unknown as (Person & { relationship_id: number })[]
   },
 
-  // Get all relationships for tree visualization
-  getAllRelationships: () => {
-    return db.prepare('SELECT * FROM relationships').all() as Relationship[]
+  getAllRelationships: async (): Promise<Relationship[]> => {
+    await ensureInitialized()
+    const result = await db.execute('SELECT * FROM relationships')
+    return result.rows as unknown as Relationship[]
   },
 }
 
 export const relationshipsDb = {
-  create: (rel: Omit<Relationship, 'id'>) => {
+  create: async (rel: Omit<Relationship, 'id'>): Promise<number> => {
+    await ensureInitialized()
     // Check if relationship already exists
-    const existing = db.prepare(`
-      SELECT id FROM relationships
-      WHERE relationship_type = ?
-      AND ((person1_id = ? AND person2_id = ?) OR (person1_id = ? AND person2_id = ?))
-    `).get(rel.relationship_type, rel.person1_id, rel.person2_id, rel.person2_id, rel.person1_id)
+    const existing = await db.execute({
+      sql: `SELECT id FROM relationships
+            WHERE relationship_type = ?
+            AND ((person1_id = ? AND person2_id = ?) OR (person1_id = ? AND person2_id = ?))`,
+      args: [rel.relationship_type, rel.person1_id, rel.person2_id, rel.person2_id, rel.person1_id]
+    })
 
-    if (existing) return (existing as { id: number }).id
+    if (existing.rows.length > 0) return existing.rows[0].id as number
 
-    const stmt = db.prepare(`
-      INSERT INTO relationships (person1_id, person2_id, relationship_type, start_date, end_date)
-      VALUES (?, ?, ?, ?, ?)
-    `)
-    return stmt.run(rel.person1_id, rel.person2_id, rel.relationship_type, rel.start_date || null, rel.end_date || null).lastInsertRowid as number
+    const result = await db.execute({
+      sql: `INSERT INTO relationships (person1_id, person2_id, relationship_type, start_date, end_date)
+            VALUES (?, ?, ?, ?, ?)`,
+      args: [rel.person1_id, rel.person2_id, rel.relationship_type, rel.start_date || null, rel.end_date || null]
+    })
+    return Number(result.lastInsertRowid)
   },
 
-  delete: (id: number) => db.prepare('DELETE FROM relationships WHERE id = ?').run(id),
-
-  deleteByPersons: (person1Id: number, person2Id: number, type: string) => {
-    db.prepare(`
-      DELETE FROM relationships
-      WHERE relationship_type = ?
-      AND ((person1_id = ? AND person2_id = ?) OR (person1_id = ? AND person2_id = ?))
-    `).run(type, person1Id, person2Id, person2Id, person1Id)
+  delete: async (id: number) => {
+    await ensureInitialized()
+    await db.execute({ sql: 'DELETE FROM relationships WHERE id = ?', args: [id] })
   },
 
-  getByPerson: (personId: number) => {
-    return db.prepare(`
-      SELECT * FROM relationships
-      WHERE person1_id = ? OR person2_id = ?
-    `).all(personId, personId) as Relationship[]
+  deleteByPersons: async (person1Id: number, person2Id: number, type: string) => {
+    await ensureInitialized()
+    await db.execute({
+      sql: `DELETE FROM relationships
+            WHERE relationship_type = ?
+            AND ((person1_id = ? AND person2_id = ?) OR (person1_id = ? AND person2_id = ?))`,
+      args: [type, person1Id, person2Id, person2Id, person1Id]
+    })
+  },
+
+  getByPerson: async (personId: number): Promise<Relationship[]> => {
+    await ensureInitialized()
+    const result = await db.execute({
+      sql: `SELECT * FROM relationships WHERE person1_id = ? OR person2_id = ?`,
+      args: [personId, personId]
+    })
+    return result.rows as unknown as Relationship[]
   },
 }
 
 // Calculate generation for a person
-// Generation 1 = William Ruggier and Helena Ansara (founding ancestors)
-// Descendants get generation = parent's generation + 1
-// Spouses/ex-spouses who marry in get the same generation as their partner
-export function calculateGenerations(): Map<number, number> {
-  const people = peopleDb.getAll()
-  const relationships = peopleDb.getAllRelationships()
+export async function calculateGenerations(): Promise<Map<number, number>> {
+  const people = await peopleDb.getAll()
+  const relationships = await peopleDb.getAllRelationships()
 
-  // Build relationship maps
-  const childrenMap = new Map<number, number[]>() // parentId -> childIds[]
-  const spousesMap = new Map<number, number[]>() // personId -> spouseIds[] (current and ex)
+  const childrenMap = new Map<number, number[]>()
+  const spousesMap = new Map<number, number[]>()
 
   for (const rel of relationships) {
     if (rel.relationship_type === 'parent_child') {
@@ -268,7 +310,6 @@ export function calculateGenerations(): Map<number, number> {
       children.push(rel.person2_id)
       childrenMap.set(rel.person1_id, children)
     } else if (rel.relationship_type === 'spouse' || rel.relationship_type === 'ex_spouse') {
-      // Bidirectional spouse mapping
       const spouses1 = spousesMap.get(rel.person1_id) || []
       spouses1.push(rel.person2_id)
       spousesMap.set(rel.person1_id, spouses1)
@@ -279,7 +320,6 @@ export function calculateGenerations(): Map<number, number> {
     }
   }
 
-  // Find William Ruggier and Helena Ansara (founding ancestors)
   const founders = people.filter(p =>
     (p.first_name?.toLowerCase() === 'william' && p.last_name?.toLowerCase() === 'ruggier') ||
     (p.first_name?.toLowerCase() === 'helena' && p.last_name?.toLowerCase() === 'ansara')
@@ -287,8 +327,6 @@ export function calculateGenerations(): Map<number, number> {
 
   const generations = new Map<number, number>()
 
-  // Start from founders as Generation 1
-  // If founders not found, fall back to people with no parents
   const parentsMap = new Map<number, number[]>()
   for (const rel of relationships) {
     if (rel.relationship_type === 'parent_child') {
@@ -302,7 +340,6 @@ export function calculateGenerations(): Map<number, number> {
     ? founders
     : people.filter(p => !parentsMap.has(p.id) || parentsMap.get(p.id)!.length === 0)
 
-  // BFS from roots to assign generations to descendants
   const queue: { id: number; gen: number }[] = roots.map(p => ({ id: p.id, gen: 1 }))
 
   while (queue.length > 0) {
@@ -311,7 +348,6 @@ export function calculateGenerations(): Map<number, number> {
     if (!generations.has(id) || generations.get(id)! > gen) {
       generations.set(id, gen)
 
-      // Process children (next generation)
       const children = childrenMap.get(id) || []
       for (const childId of children) {
         queue.push({ id: childId, gen: gen + 1 })
@@ -319,14 +355,11 @@ export function calculateGenerations(): Map<number, number> {
     }
   }
 
-  // Propagate generations to spouses/ex-spouses who married into the family
-  // Keep iterating until no changes (handles chains of relationships)
   let changed = true
   while (changed) {
     changed = false
     for (const person of people) {
       if (!generations.has(person.id)) {
-        // Check if any spouse has a generation
         const spouses = spousesMap.get(person.id) || []
         for (const spouseId of spouses) {
           if (generations.has(spouseId)) {
@@ -339,7 +372,6 @@ export function calculateGenerations(): Map<number, number> {
     }
   }
 
-  // Handle anyone still not connected (set to generation 1 as fallback)
   for (const person of people) {
     if (!generations.has(person.id)) {
       generations.set(person.id, 1)
@@ -350,12 +382,20 @@ export function calculateGenerations(): Map<number, number> {
 }
 
 export const settingsDb = {
-  get: (key: string) => {
-    const row = db.prepare('SELECT value FROM settings WHERE key = ?').get(key) as { value: string } | undefined
-    return row?.value
+  get: async (key: string): Promise<string | undefined> => {
+    await ensureInitialized()
+    const result = await db.execute({
+      sql: 'SELECT value FROM settings WHERE key = ?',
+      args: [key]
+    })
+    return result.rows[0]?.value as string | undefined
   },
 
-  set: (key: string, value: string) => {
-    db.prepare('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)').run(key, value)
+  set: async (key: string, value: string) => {
+    await ensureInitialized()
+    await db.execute({
+      sql: 'INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)',
+      args: [key, value]
+    })
   },
 }

@@ -29,12 +29,12 @@ export async function isAuthenticated(): Promise<boolean> {
 }
 
 export async function login(password: string): Promise<boolean> {
-  const storedHash = settingsDb.get('site_password_hash')
+  const storedHash = await settingsDb.get('site_password_hash')
 
   if (!storedHash) {
     // First time setup - no password set yet, accept any password and set it
     const hash = await bcrypt.hash(password, 10)
-    settingsDb.set('site_password_hash', hash)
+    await settingsDb.set('site_password_hash', hash)
     const session = await getSession()
     session.isLoggedIn = true
     await session.save()
@@ -59,7 +59,7 @@ export async function logout() {
 }
 
 export async function changePassword(currentPassword: string, newPassword: string): Promise<boolean> {
-  const storedHash = settingsDb.get('site_password_hash')
+  const storedHash = await settingsDb.get('site_password_hash')
 
   if (!storedHash) {
     return false
@@ -72,6 +72,6 @@ export async function changePassword(currentPassword: string, newPassword: strin
   }
 
   const newHash = await bcrypt.hash(newPassword, 10)
-  settingsDb.set('site_password_hash', newHash)
+  await settingsDb.set('site_password_hash', newHash)
   return true
 }

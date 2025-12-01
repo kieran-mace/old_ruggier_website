@@ -3,8 +3,8 @@ import { peopleDb, relationshipsDb, calculateGenerations } from '@/lib/db'
 
 export async function GET() {
   try {
-    const people = peopleDb.getAll()
-    const generations = calculateGenerations()
+    const people = await peopleDb.getAll()
+    const generations = await calculateGenerations()
 
     // Add generation to each person
     const peopleWithGenerations = people.map(p => ({
@@ -25,7 +25,7 @@ export async function POST(request: NextRequest) {
     const { parents, spouse, ...personData } = data
 
     // Create the person
-    const personId = peopleDb.create({
+    const personId = await peopleDb.create({
       first_name: personData.first_name,
       last_name: personData.last_name || null,
       birth_name: personData.birth_name || null,
@@ -45,7 +45,7 @@ export async function POST(request: NextRequest) {
     // Create parent relationships
     if (parents && Array.isArray(parents)) {
       for (const parentId of parents) {
-        relationshipsDb.create({
+        await relationshipsDb.create({
           person1_id: parentId,
           person2_id: personId,
           relationship_type: 'parent_child',
@@ -57,7 +57,7 @@ export async function POST(request: NextRequest) {
 
     // Create spouse relationship
     if (spouse) {
-      relationshipsDb.create({
+      await relationshipsDb.create({
         person1_id: personId,
         person2_id: spouse,
         relationship_type: 'spouse',
@@ -66,7 +66,7 @@ export async function POST(request: NextRequest) {
       })
     }
 
-    const person = peopleDb.getById(personId)
+    const person = await peopleDb.getById(personId)
     return NextResponse.json(person, { status: 201 })
   } catch (error) {
     console.error('Error creating person:', error)

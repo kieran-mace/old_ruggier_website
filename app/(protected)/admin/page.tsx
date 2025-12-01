@@ -15,7 +15,7 @@ export default function AdminPage() {
         const url = window.URL.createObjectURL(blob)
         const a = document.createElement('a')
         a.href = url
-        a.download = `family-backup-${new Date().toISOString().split('T')[0]}.db`
+        a.download = `family-backup-${new Date().toISOString().split('T')[0]}.json`
         document.body.appendChild(a)
         a.click()
         window.URL.revokeObjectURL(url)

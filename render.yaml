@@ -3,28 +3,21 @@ services:
     name: family-tree
     runtime: node
     region: oregon
-    plan: starter
+    plan: free
     buildCommand: |
       npm install
       npm run build
       cp -r public .next/standalone/
       cp -r .next/static .next/standalone/.next/
-    startCommand: |
-      if [ ! -f /data/family.db ] && [ -f family.seed.db ]; then
-        echo "Copying seed database..."
-        cp family.seed.db /data/family.db
-      fi
-      node .next/standalone/server.js
+    startCommand: node .next/standalone/server.js
     envVars:
-      - key: DATABASE_PATH
-        value: /data/family.db
       - key: NODE_ENV
         value: production
       - key: PORT
         value: 3000
       - key: HOSTNAME
         value: 0.0.0.0
-    disk:
-      name: family-data
-      mountPath: /data
-      sizeGB: 1
+      - key: TURSO_DATABASE_URL
+        sync: false
+      - key: TURSO_AUTH_TOKEN
+        sync: false
